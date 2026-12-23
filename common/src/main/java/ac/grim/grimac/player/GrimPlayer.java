@@ -72,6 +72,8 @@ import com.github.retrooper.packetevents.protocol.world.BlockFace;
 import com.github.retrooper.packetevents.protocol.world.dimension.DimensionType;
 import com.github.retrooper.packetevents.protocol.world.generation.fluids.Fluid;
 import com.github.retrooper.packetevents.protocol.world.generation.fluids.Fluids;
+import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
+import com.github.retrooper.packetevents.protocol.world.states.type.StateType;
 import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.util.Vector3i;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
@@ -140,8 +142,8 @@ public class GrimPlayer implements GrimUser {
     private long playerClockAtLeast = System.nanoTime();
     public double lastWasClimbing;
     public boolean canSwimHop;
-    public int riptideSpinAttackTicks;
-    public int powderSnowFrozenTicks;
+    public byte riptideSpinAttackTicks;
+    public short powderSnowFrozenTicks;
     public boolean hasGravity = true;
     public final long joinTime = System.currentTimeMillis();
     public boolean playerEntityHasGravity = true;
@@ -191,7 +193,7 @@ public class GrimPlayer implements GrimUser {
     public boolean isSlowMovement;
     public boolean isInBed;
     public boolean lastInBed;
-    public int food = 20;
+    public byte food = 20;
     public float depthStriderLevel;
     public float sneakingSpeedMultiplier = 0.3f;
     public float flySpeed;
@@ -239,14 +241,13 @@ public class GrimPlayer implements GrimUser {
     public @Nullable VelocityData likelyKB;
     public @Nullable VelocityData firstBreadExplosion;
     public @Nullable VelocityData likelyExplosions;
-    public int minAttackSlow;
-    public int maxAttackSlow;
+    public byte minAttackSlow;
+    public byte maxAttackSlow;
     public @MonotonicNonNull GameMode gamemode;
     public @MonotonicNonNull DimensionType dimensionType;
     public @Nullable String worldName;
     public @MonotonicNonNull Vector3d bedPosition;
     public long lastBlockPlaceUseItem;
-    public long lastBlockBreak;
     public final @NotNull AtomicInteger cancelledPackets = new AtomicInteger(0);
     public @NotNull MainSupportingBlockData mainSupportingBlockData = MainSupportingBlockData.AIR_OFF_GROUND;
     public final @NotNull Object2DoubleMap<FluidTag> fluidHeight = new Object2DoubleArrayMap<>(2);
@@ -265,8 +266,8 @@ public class GrimPlayer implements GrimUser {
     public boolean touchedWaterWhileMoving;
     // start config
     private boolean debugPacketCancel;
-    private int spamThreshold = 100;
-    private int maxTransactionTime = 60;
+    private short spamThreshold = 100;
+    private short maxTransactionTime = 60;
     @Getter private boolean ignoreDuplicatePacketRotation;
     @Getter @Setter private boolean experimentalChecks;
     @Getter private boolean cancelDuplicatePacket = true;
@@ -463,7 +464,7 @@ public class GrimPlayer implements GrimUser {
 
             // A transaction means a new tick, so handle any block interactions
             CheckManagerListener.handleQueuedPlaces(this, false, 0, 0, System.currentTimeMillis());
-            CheckManagerListener.handleQueuedBreaks(this, false, 0, 0, System.currentTimeMillis());
+            CheckManagerListener.handleQueuedBreaks(this, false, 0, 0);
             latencyUtils.handleNettySyncTransaction(lastTransactionReceived.get());
         }
 
@@ -697,6 +698,7 @@ public class GrimPlayer implements GrimUser {
         return isPointThree() ? 0.03 : 0.0002;
     }
 
+    @Contract(pure = true)
     public ClientVersion getClientVersion() {
         // If temporarily null, assume server version...
         return Objects.requireNonNullElseGet(user.getClientVersion(), () -> ClientVersion.getById(PacketEvents.getAPI().getServerManager().getVersion().getProtocolVersion()));
@@ -1014,8 +1016,8 @@ public class GrimPlayer implements GrimUser {
         updatePermissions();
         featureManager.onReload(config);
         debugPacketCancel = config.getBooleanElse("debug-packet-cancel", false);
-        spamThreshold = config.getIntElse("packet-spam-threshold", 100);
-        maxTransactionTime = GrimMath.clamp(config.getIntElse("max-transaction-time", 60), 1, 180);
+        spamThreshold = (short) GrimMath.clamp(config.getIntElse("packet-spam-threshold", 100), -1, Short.MAX_VALUE);
+        maxTransactionTime = (short) GrimMath.clamp(config.getIntElse("max-transaction-time", 60), 1, 180);
         ignoreDuplicatePacketRotation = config.getBooleanElse("ignore-duplicate-packet-rotation", false);
         cancelDuplicatePacket = config.getBooleanElse("cancel-duplicate-packet", true);
 
@@ -1142,6 +1144,25 @@ public class GrimPlayer implements GrimUser {
             this.viaUserConnection = Via.getManager().getConnectionManager().getConnectedClient(uuid);
         }
         return this.viaUserConnection;
+    }
+
+    /** Block type the client mines. Global state IDs are relative to a protocol's palette. */
+    public StateType getClientMiningBlockType(WrappedBlockState state) {
+        StateType type = state.getType();
+        ClientVersion version = getClientVersion();
+        // If client is older than the server, fetch block client actually sees from via
+        // otherwise just return the server-side block (since if client is >= server version the block is guaranteed to exist in client version)
+        if (type.isAir() || version.isNewerThanOrEquals(PacketEvents.getAPI().getServerManager().getVersion().toClientVersion())) {
+            return type;
+        }
+        if (!ViaVersionUtil.isAvailable || getViaUserConnection() == null) {
+            // With translation on a proxy, only types represented in the client registry are known.
+            return WrappedBlockState.getDefaultState(version, type).getType();
+        }
+        // TODO this lazy loads PacketEvents mappings for older versions for clients on versions older than the servers, increasing memory usage
+        //  * its the only thing we use non-native mappings for behind ViaVersion
+        //  * can we translate back "up" to server version and run check against server version to avoid loading older registries?
+        return WrappedBlockState.getByGlobalId(version, getViaTranslatedClientBlockID(state.getGlobalId())).getType();
     }
 
     public int getViaTranslatedClientBlockID(int blockStateId) {
