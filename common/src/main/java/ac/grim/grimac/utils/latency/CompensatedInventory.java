@@ -1,5 +1,6 @@
 package ac.grim.grimac.utils.latency;
 
+import ac.grim.grimac.GrimAPI;
 import ac.grim.grimac.checks.GrimProcessor;
 import ac.grim.grimac.checks.type.PacketReceiveListener;
 import ac.grim.grimac.checks.type.PacketSendListener;
@@ -51,6 +52,7 @@ public class CompensatedInventory extends GrimProcessor implements PacketReceive
     // Not all inventories are supported due to complexity and version differences
     public boolean isPacketInventoryActive = true;
     public boolean needResend = false;
+    private final AtomicBoolean droppedClickResend = new AtomicBoolean();
     public int stateID = 0; // Don't mess up the last sent state ID by changing it
     private int openWindowID = 0;
     // Special values:
@@ -471,6 +473,21 @@ public class CompensatedInventory extends GrimProcessor implements PacketReceive
                 }
             });
         }
+    }
+
+    /**
+     * Shows the player their real inventory after a check dropped one of their clicks.
+     * The client moves the items on its own screen before it sends the click, and the server never saw it to correct it.
+     */
+    public void resendAfterDroppedClick() {
+        if (player.platformPlayer == null) return;
+        // One resend answers every click dropped before it runs
+        if (!droppedClickResend.compareAndSet(false, true)) return;
+
+        GrimAPI.INSTANCE.getScheduler().getEntityScheduler().execute(player.platformPlayer, GrimAPI.INSTANCE.getGrimPlugin(), () -> {
+            droppedClickResend.set(false);
+            player.platformPlayer.updateInventory();
+        }, () -> droppedClickResend.set(false), 0);
     }
 
     /**
