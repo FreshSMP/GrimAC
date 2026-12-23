@@ -205,6 +205,15 @@ debug-pipeline-on-join: false
 # Enables experimental checks
 experimental-checks: false
 
+# These checks only flag: they never cancel the action or set the player back.
+# Crystal and use-key mods trip them on ordinary hits, placements and offhand swaps.
+flag-only-checks:
+    - "PacketOrderE"
+    - "PacketOrderG"
+    - "PacketOrderI"
+    - "PacketOrderJ"
+    - "MultiActionsF"
+
 # Shares identical chunk sections between players to save memory (copy-on-write on edit).
 experimental-chunk-sharing: false
 

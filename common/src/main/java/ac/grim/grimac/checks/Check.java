@@ -44,6 +44,8 @@ public class Check extends GrimProcessor implements AbstractCheck {
     private boolean noSetbackPermission;
     private boolean noModifyPacketPermission;
 
+    private boolean flagOnly;
+
     public Check(final @NotNull GrimPlayer player) {
         super(player, false);
 
@@ -108,6 +110,7 @@ public class Check extends GrimProcessor implements AbstractCheck {
 
     public boolean shouldModifyPackets() {
         return isEnabled
+                && !flagOnly
                 && !player.disableGrim
                 && !player.noModifyPacketPermission
                 && !noModifyPacketPermission
@@ -254,6 +257,8 @@ public class Check extends GrimProcessor implements AbstractCheck {
         description = configuration.getStringElse(getConfigName() + ".description", this.checkData.description());
 
         if (setbackVL == -1) setbackVL = Float.POSITIVE_INFINITY;
+
+        flagOnly = FlagOnlyChecks.contains(configuration, getConfigName());
         super.reload(configuration);
     }
 
@@ -273,7 +278,7 @@ public class Check extends GrimProcessor implements AbstractCheck {
     }
 
     public boolean shouldSetback() {
-        return !noSetbackPermission && violations > setbackVL;
+        return !flagOnly && !noSetbackPermission && violations > setbackVL;
     }
 
     public boolean executeViolationSetback() {
